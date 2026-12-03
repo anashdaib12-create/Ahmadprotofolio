@@ -511,6 +511,10 @@ ul { list-style: none; margin: 0; padding: 0; }
 .doors-camera {
   position: relative;
   transform-origin: 0 0;
+  /* one permanent compositor layer for the doors. Before, the layer was created when the camera
+     started and destroyed when it stopped; destroying it at the end of "leave" forced the whole
+     doors area to be repainted in one frame, and phones showed that frame unpainted (white/black). */
+  transform: translateZ(0);
 }
 /* will-change only while the camera moves: a layer that is always "will-change" is rasterized
    once at scale 1 and then stretched up to ~20x, which made the zoomed door look blurry */
@@ -599,7 +603,8 @@ ul { list-style: none; margin: 0; padding: 0; }
   border-radius: 0 2px 2px 0;
   opacity: 0; transition: opacity .2s linear;
 }
-.door.is-open .door__edge { opacity: 1; }
+/* the door's edge strip stuck out as a square block above the rounded top of the open door: removed */
+.door__edge { display: none; }
 .door__shade {                      /* darkens the leaf as it turns away from the light */
   position: absolute; inset: 0; border-radius: inherit;
   background: linear-gradient(90deg, rgba(0,0,0,.15), rgba(0,0,0,.75));

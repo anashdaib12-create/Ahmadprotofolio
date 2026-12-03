@@ -1452,7 +1452,7 @@ var CONTACT = {
     // camera position is computed from it, so no measurement is ever taken mid-move.
     function measureBase(target) {
       camera.classList.remove('is-moving');
-      camera.style.transform = 'none';
+      camera.style.transform = 'translateZ(0)';   // same layer as at rest (see style.css)
       var cam = camera.getBoundingClientRect(), r = target.getBoundingClientRect();
       return { camL: cam.left, camT: cam.top, px: r.left + r.width / 2 - cam.left, py: r.top + r.height / 2 - cam.top, w: r.width, h: r.height };
     }
@@ -1561,6 +1561,10 @@ var CONTACT = {
       veil.classList.remove('is-off');
       stage.classList.remove('is-entering');
       section.classList.remove('is-entering');
+      // the page lock (and its dark backdrop) is released only after the doors have been
+      // painted again at their normal size, so a late frame can never show the light page
+      await new Promise(function (r) { requestAnimationFrame(function () { requestAnimationFrame(r); }); });
+      await wait(250);
       root.classList.remove('doors-locked');
       busy = false;
       if (door) { var leaf = door.querySelector('.door__leaf'); try { leaf.focus({ preventScroll: true }); } catch (e) { leaf.focus(); } }
