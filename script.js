@@ -1514,10 +1514,14 @@ var CONTACT = {
       requestAnimationFrame(function () { applyCamera(near, true); });
       await wait(980);
       // C2. ... and through it: the dark doorway fills the screen
-      var through = Math.max((vh * 2.6) / base.h, (vw * 2.2) / base.w);
+      // just enough for the dark doorway to cover the whole screen (with a margin). It used to
+      // overshoot to ~20x, which turned the doors row into a ~20,000px layer the phone's GPU
+      // could not hold: frames came out white/unpainted and the zoom stuttered.
+      var through = Math.max((vh * 1.8) / base.h, (vw * 1.35) / base.w);
       applyCamera(aimCamera(base, through, 1100, 'cubic-bezier(.7, 0, .84, .2)'), true);
       setTimeout(function () { veil.classList.remove('is-off'); veil.classList.add('is-on'); }, reduceMotion.matches ? 0 : 650);
       await wait(1120);
+      camera.classList.remove('is-moving');   // the move is over: drop will-change so the layer is freed
 
       // D. inside: the room of this discipline
       renderRoom(key);

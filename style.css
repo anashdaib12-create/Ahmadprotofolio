@@ -511,9 +511,10 @@ ul { list-style: none; margin: 0; padding: 0; }
 .doors-camera {
   position: relative;
   transform-origin: 0 0;
-  will-change: transform;
 }
-.doors-camera.is-moving { transition: transform var(--cam-dur, 1.2s) var(--cam-ease, cubic-bezier(.65, 0, .25, 1)); }
+/* will-change only while the camera moves: a layer that is always "will-change" is rasterized
+   once at scale 1 and then stretched up to ~20x, which made the zoomed door look blurry */
+.doors-camera.is-moving { will-change: transform; transition: transform var(--cam-dur, 1.2s) var(--cam-ease, cubic-bezier(.65, 0, .25, 1)); }
 .doors-row {
   position: relative; z-index: 2;
   display: flex; justify-content: center; align-items: flex-end;
@@ -534,7 +535,7 @@ ul { list-style: none; margin: 0; padding: 0; }
 .door {
   position: relative;
   width: var(--dw); flex: none;
-  transition: transform .45s var(--ease-out), filter .45s var(--ease-out), opacity .45s var(--ease-out);
+  transition: transform .45s var(--ease-out), opacity .45s var(--ease-out);
 }
 .door::before {                     /* warm light that grows behind the selected door */
   content: ""; position: absolute; left: -40%; right: -40%; top: 10%; bottom: -10%; z-index: -1;
@@ -576,7 +577,7 @@ ul { list-style: none; margin: 0; padding: 0; }
   transform-origin: 0% 50%;         /* hinges on the left */
   transform-style: preserve-3d;
   transform: perspective(calc(var(--dw) * 5)) rotateY(0deg);
-  transition: transform 1s cubic-bezier(.55, .05, .25, 1), filter .6s var(--ease-out);
+  transition: transform 1s cubic-bezier(.55, .05, .25, 1);
   background:
     linear-gradient(90deg, rgba(0,0,0,.30), rgba(0,0,0,0) 16%, rgba(255,255,255,.06) 62%, rgba(0,0,0,.22)),
     repeating-linear-gradient(90deg, rgba(0,0,0,.22) 0 1.5px, rgba(255,255,255,.06) 1.5px 2.5px, transparent 2.5px calc(var(--dw) * .055)),
@@ -661,10 +662,25 @@ ul { list-style: none; margin: 0; padding: 0; }
 @media (hover: none) { .door__enter { font-size: 0; } .door__enter::after { content: attr(data-touch); font-size: 12px; } }
 
 /* ---------- Selected door ---------- */
-.doors-stage.has-active .door:not(.is-active) { filter: brightness(.38) saturate(.45); opacity: .5; }
+.doors-stage.has-active .door:not(.is-active) { opacity: .5; }
+/* dimming / highlighting with plain overlays (opacity only) instead of CSS filters.
+   Filters inside the zooming camera made the browser rebuild huge filtered layers on every
+   frame; on phones that ran out of GPU memory, which showed as white flashes and stutter. */
+.door__frame::after {
+  content: ""; position: absolute; inset: 0; z-index: 8; pointer-events: none;
+  border-radius: inherit; background: #000;
+  opacity: 0; transition: opacity .45s var(--ease-out);
+}
+.doors-stage.has-active .door:not(.is-active) .door__frame::after { opacity: .6; }
+.doors-stage.is-entering .door:not(.is-active) .door__frame::after { opacity: .75; }
+.door__leaf::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  border-radius: inherit; background: #fff;
+  opacity: 0; transition: opacity .6s var(--ease-out);
+}
+.door.is-active .door__leaf::after { opacity: .07; }
 .door.is-active { transform: translateY(-8px) scale(1.035); z-index: 2; }
 .door.is-active::before { opacity: .55; }
-.door.is-active .door__leaf { filter: brightness(1.12) saturate(1.05); }
 .door.is-active .door__enter { opacity: 1; transform: translate(-50%, 0); }
 
 /* ---------- Opening sequence (classes set by script.js) ---------- */
@@ -672,7 +688,7 @@ ul { list-style: none; margin: 0; padding: 0; }
 .door.is-open .door__leaf { transform: perspective(calc(var(--dw) * 5)) rotateY(78deg); }
 .door.is-open .door__shade { opacity: 1; }
 .door.is-open .door__enter, .doors-stage.is-entering .door__enter { opacity: 0; }
-.doors-stage.is-entering .door:not(.is-active) { filter: brightness(.22) saturate(.3); opacity: .35; }
+.doors-stage.is-entering .door:not(.is-active) { opacity: .35; }
 .doors-stage.is-entering .door-info { opacity: 0; transform: translateY(10px); }
 .doors-veil {
   position: absolute; inset: -50vh -50vw; z-index: 6; pointer-events: none;
@@ -682,6 +698,10 @@ ul { list-style: none; margin: 0; padding: 0; }
 .doors-veil.is-on { opacity: 1; transition: opacity .45s ease-in; }
 .doors-veil.is-off { opacity: 0; transition: opacity .6s ease-out; }
 html.doors-locked, html.doors-locked body { overflow: hidden; }
+/* during the scene the page behind the doors is dark too, so no light background can show
+   through for a frame, and the header's blur is switched off (it is hidden anyway) */
+html.doors-locked, html.doors-locked body { background: #151514; }
+html.doors-scene .site-header { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
 /* during the scene everything except the doors steps back */
 .doors-head, .site-header, .cord { transition-property: opacity, transform, background-color; }
 .doors-section.is-entering .doors-head { opacity: 0; transform: translateY(-24px); transition: opacity .5s var(--ease-out), transform .7s var(--ease-out); }
@@ -975,7 +995,7 @@ html[dir="rtl"] .room__stat span { letter-spacing: 0; font-size: 14px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .door, .door__leaf, .door__lever, .door__shade, .doors-camera.is-moving { transition: none !important; }
+  .door, .door__leaf, .door__lever, .door__shade, .doors-camera.is-moving, .door__frame::after, .door__leaf::after { transition: none !important; }
   .door-info [data-line], .room.is-ready [data-rin] { transition: opacity .2s linear !important; transform: none !important; }
 }
 
