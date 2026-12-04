@@ -754,29 +754,22 @@ var CONTACT = {
     // For doors 03–04 the page is scrolled lower, so part of the screen is outside the section
     // and the veil could not cover it. It now sits on <body> as a fixed, full-screen layer.
     document.body.appendChild(veil);
-    // The "portal": a flat copy of the dark doorway. It grows to fill the screen instead of the
-    // whole doors row being zoomed 6–12x (which forced the GPU to repaint a huge layer on every
-    // frame of the enter and, above all, the exit: black / half-drawn frames and freezes).
-    var portal = document.createElement('div');
-    portal.className = 'doors-portal';
-    portal.setAttribute('aria-hidden', 'true');
-    portal.hidden = true;
-    document.body.appendChild(portal);
+
     var doorEls = Array.prototype.slice.call(stage.querySelectorAll('.door'));
     var room = document.querySelector('[data-room]');
     var section = stage.closest('.doors-section');
     var activeKey = null, busy = false, openDoor = null, pinned = false;
 
-    // Safety net: a scene (enter or leave) can never hold the page for more than 8 s.
+    // Safety net: a scene (enter or leave) can never hold the page for more than 15 s.
     // If something interrupts it (a tab switch mid-transition, an error), the page is put
     // back into its normal state instead of staying dark or locked.
     var watchdog = 0;
-    function armWatchdog() { clearTimeout(watchdog); watchdog = setTimeout(recover, 8000); }
+    function armWatchdog() { clearTimeout(watchdog); watchdog = setTimeout(recover, 15000); }
     function disarmWatchdog() { clearTimeout(watchdog); }
     function recover() {
       try { stopBg(); stopChefBg(); stopFilms(null); } catch (e) {}
       room.hidden = true; room.classList.remove('is-in', 'is-out', 'is-ready');
-      portal.hidden = true; portal.style.transition = 'none'; portal.style.transform = 'none';
+      stage.classList.remove('is-zooming', 'is-scene'); clearTimeout(offTimer); setOffstage(false);
       veil.classList.remove('is-on', 'is-off');
       camera.classList.remove('is-moving'); camera.style.transform = '';
       if (openDoor) openDoor.classList.remove('is-open', 'is-pressing');
@@ -1524,6 +1517,38 @@ var CONTACT = {
       camera.style.transform = 'translate3d(' + a.tx.toFixed(1) + 'px,' + a.ty.toFixed(1) + 'px,0) scale(' + a.s.toFixed(3) + ')';
     }
 
+    // ---- keeping the zoom light: the other doors are hidden only while they are off screen ----
+    // camera transitions interpolate translate and scale with the same easing curve, so a
+    // position on the curve (y, 0..1) gives the exact camera state at that moment.
+    function bezier(x1, y1, x2, y2) {
+      var pts = [];
+      for (var i = 0; i <= 400; i++) {
+        var u = i / 400, a = 3 * u * (1 - u) * (1 - u), b = 3 * u * u * (1 - u), c = u * u * u;
+        pts.push([a * x1 + b * x2 + c, a * y1 + b * y2 + c]);
+      }
+      return { xAtY: function (y) { for (var i = 0; i < pts.length; i++) if (pts[i][1] >= y) return pts[i][0]; return 1; } };
+    }
+    var EASE_IN = bezier(.7, 0, .84, .2), EASE_OUT = bezier(.2, .7, .2, 1);
+    var others = [];                                  // the other doors, in camera coordinates at scale 1
+    function measureOthers(activeDoor, base) {
+      others = Array.prototype.filter.call(doorEls, function (d) { return d !== activeDoor; }).map(function (d) {
+        var r = d.getBoundingClientRect(), m = r.width * 0.55;   // margin: glow and shadow around a door
+        return { el: d, l: r.left - base.camL - m, t: r.top - base.camT - m, r: r.right - base.camL + m, b: r.bottom - base.camT + m };
+      });
+    }
+    function anyVisible(A, B, y) {
+      var tx = A.tx + (B.tx - A.tx) * y, ty = A.ty + (B.ty - A.ty) * y, sc = A.s + (B.s - A.s) * y;
+      var cl = 0, ct = 0, base = lastBase, vw = window.innerWidth, vh = window.innerHeight;
+      for (var i = 0; i < others.length; i++) {
+        var o = others[i];
+        var L = base.camL + tx + sc * o.l, R = base.camL + tx + sc * o.r, T = base.camT + ty + sc * o.t, Bt = base.camT + ty + sc * o.b;
+        if (R > cl && L < vw && Bt > ct && T < vh) return true;
+      }
+      return false;
+    }
+    function setOffstage(on) { others.forEach(function (o) { o.el.classList.toggle('is-offstage', on); }); }
+    var lastBase = null, nearState = null, throughState = null, offTimer = 0;
+
     async function enter(key) {
       if (busy) return;
       busy = true; armWatchdog();
@@ -1531,7 +1556,7 @@ var CONTACT = {
       var d = DOORS[key];
       select(key); activeKey = key; pinned = true;
       openDoor = door;
-      stage.classList.add('is-entering');
+      stage.classList.add('is-entering', 'is-scene');
       section.classList.add('is-entering');
       section.style.setProperty('--room-bg', d.roomBg);
       veil.style.setProperty('--room-bg', d.roomBg);
@@ -1565,31 +1590,25 @@ var CONTACT = {
       var opening = door.querySelector('.door__opening');
       var vh = window.innerHeight, vw = window.innerWidth;
       var base = measureBase(opening);
+      lastBase = base; measureOthers(door, base);
       var near = aimCamera(base, Math.min(2.2, (vh * 0.78) / base.h), 950, 'cubic-bezier(.45, 0, .25, 1)');
+      nearState = near;
       void camera.offsetWidth;
       requestAnimationFrame(function () { applyCamera(near, true); });
       await wait(980);
-      // C2. ... and through it: the dark doorway fills the screen.
-      // The doors stay at the "near" scale; a flat copy of the doorway (the portal) is laid
-      // exactly over the real one and grows until it covers the screen. Same picture, but the
-      // browser only scales one plain shape instead of re-painting the whole doors row.
-      camera.classList.remove('is-moving');
-      var or = opening.getBoundingClientRect();
-      portal.style.setProperty('--door', getComputedStyle(door).getPropertyValue('--door'));
-      portal.style.left = or.left + 'px'; portal.style.top = or.top + 'px';
-      portal.style.width = or.width + 'px'; portal.style.height = or.height + 'px';
-      portal.style.borderRadius = (or.width / 2) + 'px ' + (or.width / 2) + 'px 2px 2px';
-      portal.style.transition = 'none';
-      portal.style.transform = 'none';
-      portal.hidden = false;
-      void portal.offsetWidth;
-      var ps = Math.max((vh * 1.25) / or.height, (vw * 1.25) / or.width);
-      portal.dataset.x = (vw / 2 - (or.left + or.width / 2)).toFixed(1);
-      portal.dataset.y = (vh / 2 - (or.top + or.height / 2)).toFixed(1);
-      portal.style.transition = reduceMotion.matches ? 'none' : 'transform 1100ms cubic-bezier(.7, 0, .84, .2)';
-      portal.style.transform = 'translate3d(' + portal.dataset.x + 'px,' + portal.dataset.y + 'px,0) scale(' + ps.toFixed(3) + ')';
+      // C2. ... and through it: the camera keeps walking until the dark doorway fills the screen
+      var through = Math.max((vh * 1.8) / base.h, (vw * 1.35) / base.w);
+      stage.classList.add('is-zooming');
+      throughState = aimCamera(base, through, 1100, 'cubic-bezier(.7, 0, .84, .2)');
+      applyCamera(throughState, true);
+      // the other doors leave the screen early in this move: from then on they are not drawn
+      var lo = 0, hi = 1;
+      for (var it = 0; it < 18; it++) { var mid = (lo + hi) / 2; if (anyVisible(nearState, throughState, mid)) lo = mid; else hi = mid; }
+      clearTimeout(offTimer);
+      offTimer = setTimeout(function () { setOffstage(true); }, reduceMotion.matches ? 0 : EASE_IN.xAtY(hi) * 1100 + 30);
       setTimeout(function () { veil.classList.remove('is-off'); veil.classList.add('is-on'); }, reduceMotion.matches ? 0 : 650);
       await wait(1120);
+      camera.classList.remove('is-moving');
 
       // D. inside: the room of this discipline
       renderRoom(key);
@@ -1617,24 +1636,29 @@ var CONTACT = {
       room.hidden = true;
       stopBg(); stopChefBg();
       room.classList.remove('is-in', 'is-out');
-      // walk back out: the doorway shrinks back into its door, then the camera pulls back
-      // while the door closes behind us
+      // walk back out: the camera pulls back while the door closes behind us
       root.classList.remove('doors-scene');
       veil.classList.remove('is-on'); veil.classList.add('is-off');
-      if (!portal.hidden) {
-        portal.style.transition = reduceMotion.matches ? 'none' : 'transform 650ms cubic-bezier(.3, .6, .2, 1)';
-        portal.style.transform = 'none';
-        await wait(reduceMotion.matches ? 0 : 640);
-        portal.hidden = true;
-      }
-      applyCamera({ tx: 0, ty: 0, s: 1, dur: 1000, ease: 'cubic-bezier(.2, .7, .2, 1)' }, true);
+      var home = { tx: 0, ty: 0, s: 1, dur: 1150, ease: 'cubic-bezier(.2, .7, .2, 1)' };
+      applyCamera(home, true);
+      // the other doors are drawn again just before they come back onto the screen
+      clearTimeout(offTimer);
+      if (throughState && lastBase) {
+        var lo2 = 0, hi2 = 1;
+        for (var it2 = 0; it2 < 18; it2++) { var m2 = (lo2 + hi2) / 2; if (anyVisible(throughState, home, m2)) hi2 = m2; else lo2 = m2; }
+        offTimer = setTimeout(function () { setOffstage(false); }, reduceMotion.matches ? 0 : Math.max(0, EASE_OUT.xAtY(lo2) * 1150 - 80));
+      } else setOffstage(false);
       var door = openDoor;
-      setTimeout(function () { if (door) door.classList.remove('is-open'); }, reduceMotion.matches ? 0 : 300);
-      await wait(1040);
+      setTimeout(function () { if (door) door.classList.remove('is-open'); }, reduceMotion.matches ? 0 : 450);
+      // the scene styles are switched back only after the door has finished closing (450 + 1000 ms),
+      // so that repaint can never interrupt a moving door
+      await wait(reduceMotion.matches ? 0 : 1500);
+      stage.classList.remove('is-zooming');
+      setOffstage(false);
       camera.classList.remove('is-moving');
       camera.style.transform = '';
       veil.classList.remove('is-off');
-      stage.classList.remove('is-entering');
+      stage.classList.remove('is-entering', 'is-scene');
       section.classList.remove('is-entering');
       // the page lock (and its dark backdrop) is released only after the doors have been
       // painted again at their normal size, so a late frame can never show the light page
