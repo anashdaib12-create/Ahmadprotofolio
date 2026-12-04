@@ -1631,12 +1631,12 @@ var CONTACT = {
       if (busy || room.hidden) return;
       busy = true; armWatchdog();
       room.classList.remove('is-ready');
-      // Phones (all four doors): no walk-back animation. The room is swapped for the doors
+      // All devices, all four doors: no walk-back animation. The room is swapped for the doors
       // page directly behind the opaque veil (same colour as the room), the page is reset at its
       // normal size there, and the veil then simply lifts. The entrance and every other door and
       // device keep the full animation below.
-      var phoneExit = Math.min(screen.width, screen.height) < 600 && window.matchMedia('(pointer: coarse)').matches;
-      if (phoneExit) {
+      var directExit = true;
+      if (directExit) {
         veil.classList.remove('is-off'); veil.classList.add('is-on');
         veil.style.transition = 'none';
         room.hidden = true;
