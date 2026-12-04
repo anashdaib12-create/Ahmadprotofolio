@@ -695,14 +695,21 @@ ul { list-style: none; margin: 0; padding: 0; }
 .door.is-open .door__enter, .doors-stage.is-entering .door__enter { opacity: 0; }
 .doors-stage.is-entering .door:not(.is-active) { opacity: .35; }
 .doors-stage.is-entering .door-info { opacity: 0; transform: translateY(10px); }
+/* the veil and the portal sit on <body> as fixed, full-screen layers (see script.js) */
+.doors-portal {
+  position: fixed; z-index: 88; pointer-events: none; transform-origin: 50% 50%; will-change: transform;
+  background:
+    radial-gradient(70% 45% at 50% 78%, color-mix(in srgb, var(--door, #333) 35%, #000), transparent 75%),
+    linear-gradient(#030303, #0b0b0b);
+  box-shadow: inset 0 0 30px rgba(0, 0, 0, .9);
+}
 .doors-veil {
-  position: absolute; inset: -50vh -50vw; z-index: 6; pointer-events: none;
+  position: fixed; inset: 0; z-index: 89; pointer-events: none;
   background: var(--room-bg, #0b0b0b);
   opacity: 0;
 }
 .doors-veil.is-on { opacity: 1; transition: opacity .45s ease-in; }
 .doors-veil.is-off { opacity: 0; transition: opacity .6s ease-out; }
-html.doors-locked, html.doors-locked body { overflow: hidden; }
 /* during the scene the page behind the doors is dark too, so no light background can show
    through for a frame, and the header's blur is switched off (it is hidden anyway) */
 html.doors-locked, html.doors-locked body { background: #151514; }

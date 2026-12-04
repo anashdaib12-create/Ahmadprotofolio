@@ -750,10 +750,59 @@ var CONTACT = {
     var camera = stage.querySelector('[data-camera]');
     var info = stage.querySelector('.door-info');
     var veil = stage.querySelector('.doors-veil');
+    // The veil used to live inside the doors section, which clips its content (overflow: hidden).
+    // For doors 03–04 the page is scrolled lower, so part of the screen is outside the section
+    // and the veil could not cover it. It now sits on <body> as a fixed, full-screen layer.
+    document.body.appendChild(veil);
+    // The "portal": a flat copy of the dark doorway. It grows to fill the screen instead of the
+    // whole doors row being zoomed 6–12x (which forced the GPU to repaint a huge layer on every
+    // frame of the enter and, above all, the exit: black / half-drawn frames and freezes).
+    var portal = document.createElement('div');
+    portal.className = 'doors-portal';
+    portal.setAttribute('aria-hidden', 'true');
+    portal.hidden = true;
+    document.body.appendChild(portal);
     var doorEls = Array.prototype.slice.call(stage.querySelectorAll('.door'));
     var room = document.querySelector('[data-room]');
     var section = stage.closest('.doors-section');
     var activeKey = null, busy = false, openDoor = null, pinned = false;
+
+    // Safety net: a scene (enter or leave) can never hold the page for more than 8 s.
+    // If something interrupts it (a tab switch mid-transition, an error), the page is put
+    // back into its normal state instead of staying dark or locked.
+    var watchdog = 0;
+    function armWatchdog() { clearTimeout(watchdog); watchdog = setTimeout(recover, 8000); }
+    function disarmWatchdog() { clearTimeout(watchdog); }
+    function recover() {
+      try { stopBg(); stopChefBg(); stopFilms(null); } catch (e) {}
+      room.hidden = true; room.classList.remove('is-in', 'is-out', 'is-ready');
+      portal.hidden = true; portal.style.transition = 'none'; portal.style.transform = 'none';
+      veil.classList.remove('is-on', 'is-off');
+      camera.classList.remove('is-moving'); camera.style.transform = '';
+      if (openDoor) openDoor.classList.remove('is-open', 'is-pressing');
+      stage.classList.remove('is-entering'); section.classList.remove('is-entering');
+      root.classList.remove('doors-scene', 'doors-locked');
+      openDoor = null; busy = false;
+    }
+
+    // Holding the page still during a scene. This used to be overflow:hidden on <html>/<body>,
+    // which on Android Chrome makes the address bar come back when it is removed again: the
+    // screen changes height right at the end of the exit, everything is laid out again and the
+    // zoomed doors are repainted mid-animation (the freeze after leaving doors 03–04, which are
+    // the ones you reach after scrolling down, with the bar hidden). Now scrolling input is simply
+    // ignored while a scene runs; the room (its own scroll box) still scrolls normally.
+    function lockedBlock(e) {
+      if (!root.classList.contains('doors-locked')) return;
+      if (!room.hidden && room.contains(e.target)) return;
+      if (e.cancelable) e.preventDefault();
+    }
+    document.addEventListener('wheel', lockedBlock, { passive: false });
+    document.addEventListener('touchmove', lockedBlock, { passive: false });
+    document.addEventListener('keydown', function (e) {
+      if (!root.classList.contains('doors-locked')) return;
+      if (!room.hidden && room.contains(e.target)) return;
+      if ([' ', 'PageDown', 'PageUp', 'ArrowDown', 'ArrowUp', 'Home', 'End'].indexOf(e.key) > -1 && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) e.preventDefault();
+    });
     var wait = function (ms) { return new Promise(function (r) { setTimeout(r, reduceMotion.matches ? Math.min(ms, 60) : ms); }); };
     var esc = function (t) { return String(t).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
 
@@ -1477,7 +1526,7 @@ var CONTACT = {
 
     async function enter(key) {
       if (busy) return;
-      busy = true;
+      busy = true; armWatchdog();
       var door = stage.querySelector('.door[data-door="' + key + '"]');
       var d = DOORS[key];
       select(key); activeKey = key; pinned = true;
@@ -1520,15 +1569,27 @@ var CONTACT = {
       void camera.offsetWidth;
       requestAnimationFrame(function () { applyCamera(near, true); });
       await wait(980);
-      // C2. ... and through it: the dark doorway fills the screen
-      // just enough for the dark doorway to cover the whole screen (with a margin). It used to
-      // overshoot to ~20x, which turned the doors row into a ~20,000px layer the phone's GPU
-      // could not hold: frames came out white/unpainted and the zoom stuttered.
-      var through = Math.max((vh * 1.8) / base.h, (vw * 1.35) / base.w);
-      applyCamera(aimCamera(base, through, 1100, 'cubic-bezier(.7, 0, .84, .2)'), true);
+      // C2. ... and through it: the dark doorway fills the screen.
+      // The doors stay at the "near" scale; a flat copy of the doorway (the portal) is laid
+      // exactly over the real one and grows until it covers the screen. Same picture, but the
+      // browser only scales one plain shape instead of re-painting the whole doors row.
+      camera.classList.remove('is-moving');
+      var or = opening.getBoundingClientRect();
+      portal.style.setProperty('--door', getComputedStyle(door).getPropertyValue('--door'));
+      portal.style.left = or.left + 'px'; portal.style.top = or.top + 'px';
+      portal.style.width = or.width + 'px'; portal.style.height = or.height + 'px';
+      portal.style.borderRadius = (or.width / 2) + 'px ' + (or.width / 2) + 'px 2px 2px';
+      portal.style.transition = 'none';
+      portal.style.transform = 'none';
+      portal.hidden = false;
+      void portal.offsetWidth;
+      var ps = Math.max((vh * 1.25) / or.height, (vw * 1.25) / or.width);
+      portal.dataset.x = (vw / 2 - (or.left + or.width / 2)).toFixed(1);
+      portal.dataset.y = (vh / 2 - (or.top + or.height / 2)).toFixed(1);
+      portal.style.transition = reduceMotion.matches ? 'none' : 'transform 1100ms cubic-bezier(.7, 0, .84, .2)';
+      portal.style.transform = 'translate3d(' + portal.dataset.x + 'px,' + portal.dataset.y + 'px,0) scale(' + ps.toFixed(3) + ')';
       setTimeout(function () { veil.classList.remove('is-off'); veil.classList.add('is-on'); }, reduceMotion.matches ? 0 : 650);
       await wait(1120);
-      camera.classList.remove('is-moving');   // the move is over: drop will-change so the layer is freed
 
       // D. inside: the room of this discipline
       renderRoom(key);
@@ -1540,7 +1601,7 @@ var CONTACT = {
       await wait(120);
       room.classList.add('is-ready');
       try { room.focus({ preventScroll: true }); } catch (e) { room.focus(); }
-      busy = false;
+      busy = false; disarmWatchdog();
     }
 
     async function leave() {
@@ -1549,20 +1610,27 @@ var CONTACT = {
       closeMedia();
       if (!busy && !room.hidden) { stopBg(); stopChefBg(); }
       if (busy || room.hidden) return;
-      busy = true;
+      busy = true; armWatchdog();
       room.classList.remove('is-ready');
       room.classList.add('is-out');
       await wait(300);
       room.hidden = true;
       stopBg(); stopChefBg();
       room.classList.remove('is-in', 'is-out');
-      // walk back out: the camera pulls back while the door closes behind us
+      // walk back out: the doorway shrinks back into its door, then the camera pulls back
+      // while the door closes behind us
       root.classList.remove('doors-scene');
       veil.classList.remove('is-on'); veil.classList.add('is-off');
-      applyCamera({ tx: 0, ty: 0, s: 1, dur: 1150, ease: 'cubic-bezier(.2, .7, .2, 1)' }, true);
+      if (!portal.hidden) {
+        portal.style.transition = reduceMotion.matches ? 'none' : 'transform 650ms cubic-bezier(.3, .6, .2, 1)';
+        portal.style.transform = 'none';
+        await wait(reduceMotion.matches ? 0 : 640);
+        portal.hidden = true;
+      }
+      applyCamera({ tx: 0, ty: 0, s: 1, dur: 1000, ease: 'cubic-bezier(.2, .7, .2, 1)' }, true);
       var door = openDoor;
-      setTimeout(function () { if (door) door.classList.remove('is-open'); }, reduceMotion.matches ? 0 : 450);
-      await wait(1200);
+      setTimeout(function () { if (door) door.classList.remove('is-open'); }, reduceMotion.matches ? 0 : 300);
+      await wait(1040);
       camera.classList.remove('is-moving');
       camera.style.transform = '';
       veil.classList.remove('is-off');
@@ -1573,7 +1641,7 @@ var CONTACT = {
       await new Promise(function (r) { requestAnimationFrame(function () { requestAnimationFrame(r); }); });
       await wait(250);
       root.classList.remove('doors-locked');
-      busy = false;
+      busy = false; disarmWatchdog();
       if (door) { var leaf = door.querySelector('.door__leaf'); try { leaf.focus({ preventScroll: true }); } catch (e) { leaf.focus(); } }
       openDoor = null;
     }
