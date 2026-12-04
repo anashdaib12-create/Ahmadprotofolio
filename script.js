@@ -120,24 +120,31 @@ var CONTACT = {
   var fontsReady = document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve();
   Promise.race([fontsReady, new Promise(function (r) { setTimeout(r, 600); })]).then(startEntrance);
 
-  /* ---------- 2. Local time (Magdeburg) ---------- */
+  /* ---------- 2. Local time — the VISITOR's own time ----------
+     No time zone is given, so the browser uses the visitor's device time zone:
+     someone in Germany sees German time, someone in Jordan sees Jordan's time.
+     It updates exactly when the minute changes, then every minute. */
   var timeEl = document.querySelector('[data-clock-time]');
   var dateEl = document.querySelector('[data-clock-date]');
-  var TZ = 'Europe/Berlin';
 
   function updateClock() {
     var now = new Date();
     try {
       var loc = isAr() ? 'ar-u-nu-latn' : 'en-GB';
-      timeEl.textContent = new Intl.DateTimeFormat(loc, { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: TZ }).format(now);
-      dateEl.textContent = new Intl.DateTimeFormat(loc, { day: 'numeric', month: 'long', year: 'numeric', timeZone: TZ }).format(now);
+      timeEl.textContent = new Intl.DateTimeFormat(loc, { hour: '2-digit', minute: '2-digit', hour12: false }).format(now);
+      dateEl.textContent = new Intl.DateTimeFormat(loc, { day: 'numeric', month: 'long', year: 'numeric' }).format(now);
     } catch (e) {
       timeEl.textContent = now.toTimeString().slice(0, 5);
     }
   }
+  // run fn now, then on every new minute
+  function everyMinute(fn) {
+    fn();
+    setTimeout(function () { fn(); setInterval(fn, 60000); }, 60000 - (Date.now() % 60000) + 50);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) fn(); });   // fresh after the tab sleeps
+  }
   if (timeEl) {
-    updateClock();
-    setInterval(updateClock, 15000);
+    everyMinute(updateClock);
     document.addEventListener('langchange', updateClock);
   }
 
@@ -1812,10 +1819,10 @@ var CONTACT = {
     var mirror = document.querySelector('[data-clock-mirror]');
     if (mirror) {
       var tick = function () {
-        try { mirror.textContent = new Intl.DateTimeFormat(isAr() ? 'ar-u-nu-latn' : 'en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Europe/Berlin' }).format(new Date()); }
+        try { mirror.textContent = new Intl.DateTimeFormat(isAr() ? 'ar-u-nu-latn' : 'en-GB', { hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date()); }
         catch (e) { mirror.textContent = new Date().toTimeString().slice(0, 5); }
       };
-      tick(); setInterval(tick, 15000);
+      everyMinute(tick);
       document.addEventListener('langchange', tick);
     }
 
