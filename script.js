@@ -1631,6 +1631,45 @@ var CONTACT = {
       if (busy || room.hidden) return;
       busy = true; armWatchdog();
       room.classList.remove('is-ready');
+      // Phones, doors 03 and 04 only: no walk-back animation. The room is swapped for the doors
+      // page directly behind the opaque veil (same colour as the room), the page is reset at its
+      // normal size there, and the veil then simply lifts. The entrance and every other door and
+      // device keep the full animation below.
+      var instantKey = activeKey === 'ads' || activeKey === 'youtube';
+      var isPhone = Math.min(screen.width, screen.height) < 600 && window.matchMedia('(pointer: coarse)').matches;
+      if (instantKey && isPhone) {
+        veil.classList.remove('is-off'); veil.classList.add('is-on');
+        veil.style.transition = 'none';
+        room.hidden = true;
+        stopBg(); stopChefBg();
+        room.classList.remove('is-in', 'is-out');
+        var qd = openDoor;
+        clearTimeout(offTimer);
+        if (qd) {
+          var ql = qd.querySelector('.door__leaf'), qs = qd.querySelector('.door__shade');
+          ql.style.transition = 'none'; if (qs) qs.style.transition = 'none';
+          qd.classList.remove('is-open');
+        }
+        camera.classList.remove('is-moving');
+        camera.style.transform = '';
+        stage.classList.remove('is-zooming');
+        setOffstage(false);
+        stage.classList.remove('is-entering', 'is-scene');
+        section.classList.remove('is-entering');
+        root.classList.remove('doors-scene');
+        // let the doors be painted at their normal size while the veil still covers them
+        await new Promise(function (r) { requestAnimationFrame(function () { requestAnimationFrame(r); }); });
+        if (qd) { ql.style.transition = ''; if (qs) qs.style.transition = ''; }
+        veil.style.transition = 'opacity .2s linear';
+        veil.classList.remove('is-on');
+        root.classList.remove('doors-locked');
+        await wait(220);
+        veil.style.transition = '';
+        busy = false; disarmWatchdog();
+        if (qd) { try { ql.focus({ preventScroll: true }); } catch (e) { ql.focus(); } }
+        openDoor = null;
+        return;
+      }
       room.classList.add('is-out');
       await wait(300);
       room.hidden = true;
